@@ -1,8 +1,8 @@
 # AGENTS.md — Reset Timers (Obsidian plugin)
 
-This repo packages **Reset Timers v1.2.0**, a small local Obsidian plugin that:
+This repo packages **Reset Timers v1.3.0**, a small local Obsidian plugin that:
 
-- automatically unchecks checkbox tasks when their daily / weekly / monthly reset time passes;
+- automatically unchecks checkbox tasks when their daily / weekly / monthly / interval reset time passes;
 - stamps freshly ticked tasks with a visible `✅ DD Mon` done date (e.g. `✅ 20 Dec`) so a tick from yesterday is obvious before its reset;
 - shows today's date anywhere in a note via a `%% today %%` token.
 
@@ -13,7 +13,7 @@ Use this file both to **install/update the plugin in any Obsidian vault** and to
 | Path | Purpose |
 |---|---|
 | `reset-timers/main.js` | Plugin source (plain CommonJS, dependency-free beyond `require('obsidian')`, no build step) |
-| `reset-timers/manifest.json` | Plugin manifest (`id: "reset-timers"`, version `1.2.0`) |
+| `reset-timers/manifest.json` | Plugin manifest (`id: "reset-timers"`, version `1.3.0`) |
 | `AGENTS.md` | This guide: automatic setup + complete usage rules for agents |
 | `README.md` | Short human-facing overview |
 
@@ -116,10 +116,12 @@ Rules:
 | Daily | `daily HH:MM [offset]` | e.g. `daily 03:00 +08:00` |
 | Weekly | `weekly <day> HH:MM [offset]` | day = `mon` `tue` `wed` `thu` `fri` `sat` `sun` (full names accepted, normalized to 3 letters) |
 | Monthly | `monthly <1-31> HH:MM [offset]` | Days 29–31 are clamped to the last day of shorter months |
+| Interval | `interval <1-3650> HH:MM [offset] <YYYY-MM-DD>` | Repeats every N days from the anchor date; first trigger is the anchor date at HH:MM |
 | None | `none` | Opt out |
 
 - Time is 24-hour `HH:MM`.
 - `offset` is optional and is a fixed UTC offset: `+08:00`, `-05:30`, `UTC+8`, `Z`, etc. If omitted, the plugin's default offset setting is used (default `+08:00`).
+- `interval` requires the anchor date (`YYYY-MM-DD`) as its last token: triggers fire at the anchor date's HH:MM and every N days after. For a game season that drifts off a fixed cycle, edit the anchor date — schedule changes re-register the item and never clear retroactively.
 - **Write an explicit offset in every marker** (e.g. `+08:00` or `+09:00`) so timers do not silently depend on the plugin's default setting.
 - If the user gives a reset time in another timezone (e.g. "04:00 JST"), either convert it to the offset used in the note or keep the source wall time with its own offset (`daily 04:00 +09:00`). Both are valid; double-check the math.
 - Offsets are fixed (no daylight-saving adjustment). If a game's reset follows a DST-observing local time, adjust the marker when DST changes or use explicit offsets.
@@ -129,6 +131,7 @@ Rules:
 %% reset: daily 03:00 +08:00 %%
 %% reset: weekly mon 08:00 +08:00 %%
 %% reset: monthly 1 00:00 +08:00 %%
+%% reset: interval 28 10:00 +08:00 2026-12-09 %%
 %% reset: none %%
 ```
 
@@ -212,6 +215,7 @@ Change these through Obsidian's settings UI; do not hand-edit `data.json`.
 2. Decide scope:
    - One game/item has its own time → append the marker to that **checkbox line**.
    - A whole section shares one reset (like weeklies) → put one marker on the **heading line** instead of repeating it on every item.
+   - A fixed N-day cycle (seasonal rotations) → `interval <days> HH:MM [offset] <YYYY-MM-DD>` on the checkbox line, anchored to a known trigger date.
 3. Write the time in 24-hour `HH:MM`. Use an explicit offset in the marker (e.g. `+08:00`).
 4. If the user gives a reset in another timezone, convert carefully or keep its offset (e.g. `daily 04:00 +09:00`).
 5. Preserve the existing wording, checkbox state, any `%% today %%` token (and its visible date untouched), and any `✅ DD Mon` done stamp. Append ` %% reset: <expr> %%` after a single space. If the line already ends with a stamp (`... ✅ 20 Dec`), insert the marker immediately before the stamp: `... %% reset: daily 05:00 +08:00 %% ✅ 20 Dec`. New untracked checkboxes use `- [ ]`.
@@ -232,6 +236,7 @@ Change these through Obsidian's settings UI; do not hand-edit `data.json`.
 - [ ] New Game (5am) %% reset: daily 05:00 +08:00 %%
 - [ ] New Weekly Thing %% reset: weekly tue 04:00 +08:00 %%
 - [ ] Monthly Shop %% reset: monthly 1 00:00 +08:00 %%
+- [ ] Seasonal Raid %% reset: interval 28 10:00 +08:00 2026-12-09 %%
 
 ## New Game Weeklies %% reset: weekly mon 04:00 +08:00 %%
 - [ ] Boss A
@@ -252,7 +257,7 @@ To create it, insert `%% today %%` (the plugin adds `20 Dec` in front of it).
 
 - Command palette: **Reset Timers: Set reset timer for checkbox at cursor**, **Reset Timers: Set reset timer for current heading**, **Reset Timers: Insert today's date token**.
 - Editor right-click: **Set reset timer (checkbox)**, **Set reset timer (heading)**, **Insert today's date token**.
-- The timer modal picks frequency, weekday/day of month, time, UTC offset, and includes **Remove timer** when a marker exists. Saving/removing preserves or removes the done stamp correctly.
+- The timer modal picks frequency, weekday/day of month or interval days + anchor date, time, UTC offset, and includes **Remove timer** when a marker exists. Saving/removing preserves or removes the done stamp correctly.
 - Community plugins must be enabled (Restricted Mode off) for the plugin to run. After changing `main.js`, restart Obsidian or toggle the plugin off/on in **Settings → Community plugins**.
 
 ### Troubleshooting

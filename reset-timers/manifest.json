@@ -1,7 +1,7 @@
 {
   "id": "reset-timers",
   "name": "Reset Timers",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "minAppVersion": "1.5.0",
   "description": "Automatically unchecks checkboxes when their daily, weekly, or monthly game reset time passes, and shows today's date.",
   "author": "Accu",

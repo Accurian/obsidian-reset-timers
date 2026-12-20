@@ -16,6 +16,7 @@ const SYNC_DEBOUNCE_MS = 750;
 
 const CHECKBOX_RE = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\].*)$/;
 const HEADING_RE = /^(#{1,6})\s+(.*)$/;
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const FENCE_RE = /^\s*(`{3,}|~{3,})/;
 const MARKER_RE = /%%\s*reset\s*:\s*([^%]*?)\s*%%/i;
 const MARKER_GLOBAL_RE = /\s*%%\s*reset\s*:\s*([^%]*?)\s*%%/gi;
@@ -101,6 +102,12 @@ function parseSchedule(expr, defaultOffset) {
 		const day = Number(tokens[i++]);
 		if (day < 1 || day > 31) return null;
 		schedule.day = day;
+	} else if (type === 'interval') {
+		// interval <days> HH:MM [offset] YYYY-MM-DD
+		if (!/^\d{1,4}$/.test(tokens[i] || '')) return null;
+		const days = Number(tokens[i++]);
+		if (days < 1 || days > 3650) return null;
+		schedule.days = days;
 	} else {
 		return null;
 	}
@@ -111,12 +118,23 @@ function parseSchedule(expr, defaultOffset) {
 	schedule.min = time.min;
 
 	let offsetMin;
-	if (i < tokens.length) {
+	if (i < tokens.length && !DATE_RE.test(tokens[i])) {
 		offsetMin = parseOffset(tokens[i++]);
 		if (offsetMin === null) return null;
 	} else {
 		const fallback = parseOffset(defaultOffset === undefined ? DEFAULT_OFFSET : defaultOffset);
 		offsetMin = fallback === null ? 0 : fallback;
+	}
+
+	if (type === 'interval') {
+		const m = DATE_RE.exec(tokens[i++] || '');
+		if (!m) return null;
+		const y = Number(m[1]);
+		const mo = Number(m[2]);
+		const d = Number(m[3]);
+		const dt = new Date(Date.UTC(y, mo - 1, d));
+		if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+		schedule.anchor = m[0];
 	}
 	if (i !== tokens.length) return null;
 
@@ -130,6 +148,7 @@ function canonicalSchedule(s) {
 	if (s.type === 'daily') return `daily ${hhmm} ${s.offset}`;
 	if (s.type === 'weekly') return `weekly ${WEEKDAY_NAMES[s.weekday]} ${hhmm} ${s.offset}`;
 	if (s.type === 'monthly') return `monthly ${s.day} ${hhmm} ${s.offset}`;
+	if (s.type === 'interval') return `interval ${s.days} ${hhmm} ${s.offset} ${s.anchor}`;
 	return '';
 }
 
@@ -155,7 +174,7 @@ function mostRecentReset(s, nowMs) {
 		const back = (dow - s.weekday + 7) % 7;
 		boundaryLocal = Date.UTC(year, month, date - back) + timeMs;
 		if (boundaryLocal > local) boundaryLocal -= 7 * DAY_MS;
-	} else {
+	} else if (s.type === 'monthly') {
 		// monthly: clamp to the last day of shorter months
 		const day = Math.min(s.day, daysInMonth(year, month));
 		boundaryLocal = Date.UTC(year, month, day) + timeMs;
@@ -165,6 +184,13 @@ function mostRecentReset(s, nowMs) {
 			const prevDay = Math.min(s.day, daysInMonth(prevYear, prevMonth));
 			boundaryLocal = Date.UTC(prevYear, prevMonth, prevDay) + timeMs;
 		}
+	} else {
+		// interval: anchor date at HH:MM in the schedule offset, then every N days
+		const a = DATE_RE.exec(s.anchor || '');
+		const anchorLocal = a ? Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3])) + timeMs : local;
+		const stepMs = s.days * DAY_MS;
+		const k = Math.max(0, Math.floor((local - anchorLocal) / stepMs));
+		boundaryLocal = anchorLocal + k * stepMs;
 	}
 	return boundaryLocal - s.offsetMin * 60000;
 }
@@ -718,6 +744,8 @@ class ResetTimerModal extends Modal {
 		this.opts = opts;
 		this.freq = 'daily';
 		this.day = '';
+		this.days = '28';
+		this.anchor = '';
 		this.time = '03:00';
 		this.offset = opts.defaultOffset;
 
@@ -726,6 +754,10 @@ class ResetTimerModal extends Modal {
 			this.freq = s.type;
 			if (s.type === 'weekly') this.day = WEEKDAY_NAMES[s.weekday];
 			else if (s.type === 'monthly') this.day = String(s.day);
+			else if (s.type === 'interval') {
+				this.days = String(s.days);
+				this.anchor = s.anchor;
+			}
 			this.time = formatTime(s.h, s.min);
 			this.offset = s.offset;
 		}
@@ -741,7 +773,7 @@ class ResetTimerModal extends Modal {
 		});
 
 		new Setting(contentEl).setName('Frequency').addDropdown((dd) => {
-			dd.addOptions({ daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' });
+			dd.addOptions({ daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', interval: 'Interval (every N days)' });
 			dd.setValue(this.freq);
 			dd.onChange((value) => {
 				this.freq = value;
@@ -752,6 +784,31 @@ class ResetTimerModal extends Modal {
 		});
 
 		this.daySetting = new Setting(contentEl).setName('Day');
+
+		this.daysSetting = new Setting(contentEl)
+			.setName('Interval')
+			.setDesc('Repeat every N days, counted from the anchor date.')
+			.addText((text) => {
+				text.inputEl.type = 'number';
+				text.inputEl.min = '1';
+				text.inputEl.max = '3650';
+				text.setValue(this.days);
+				text.onChange((value) => {
+					this.days = value;
+				});
+			});
+
+		this.anchorSetting = new Setting(contentEl)
+			.setName('Anchor date')
+			.setDesc('First trigger: the anchor date at the time above.')
+			.addText((text) => {
+				this.anchorInput = text;
+				text.inputEl.type = 'date';
+				text.setValue(this.anchor);
+				text.onChange((value) => {
+					this.anchor = value;
+				});
+			});
 
 		new Setting(contentEl).setName('Time').setDesc('24-hour clock (HH:MM).').addText((text) => {
 			text.inputEl.type = 'time';
@@ -791,9 +848,24 @@ class ResetTimerModal extends Modal {
 	}
 
 	renderDay() {
+		const isInterval = this.freq === 'interval';
+		if (this.daysSetting) this.daysSetting.settingEl.style.display = isInterval ? '' : 'none';
+		if (this.anchorSetting) this.anchorSetting.settingEl.style.display = isInterval ? '' : 'none';
+
 		const setting = this.daySetting;
 		if (!setting) return;
 		setting.controlEl.empty();
+
+		if (isInterval) {
+			setting.settingEl.style.display = 'none';
+			if (!this.anchor) {
+				const offsetMin = parseOffset(this.offset);
+				const d = new Date(Date.now() + (offsetMin === null ? 0 : offsetMin) * 60000);
+				this.anchor = d.toISOString().slice(0, 10);
+				if (this.anchorInput) this.anchorInput.setValue(this.anchor);
+			}
+			return;
+		}
 
 		if (this.freq === 'daily') {
 			setting.settingEl.style.display = 'none';
@@ -836,7 +908,20 @@ class ResetTimerModal extends Modal {
 		}
 		const parts = [this.freq];
 		if (this.freq === 'weekly' || this.freq === 'monthly') parts.push(this.day);
-		parts.push(this.time, formatOffset(offsetMin));
+		if (this.freq === 'interval') {
+			const days = Number(this.days);
+			if (!/^\d{1,4}$/.test(String(this.days).trim()) || days < 1 || days > 3650) {
+				new Notice('Reset Timers: the interval must be 1-3650 days.');
+				return;
+			}
+			if (!DATE_RE.test(this.anchor)) {
+				new Notice('Reset Timers: pick an anchor date.');
+				return;
+			}
+			parts.push(String(days), this.time, formatOffset(offsetMin), this.anchor);
+		} else {
+			parts.push(this.time, formatOffset(offsetMin));
+		}
 		const parsed = parseSchedule(parts.join(' '), this.opts.defaultOffset);
 		if (!parsed || !parsed.schedule) {
 			new Notice('Reset Timers: could not read that schedule.');
@@ -908,6 +993,7 @@ class ResetTimersSettingTab extends PluginSettingTab {
 				'%% reset: daily 03:00 +08:00 %%',
 				'%% reset: weekly mon 08:00 +08:00 %%',
 				'%% reset: monthly 1 00:00 +08:00 %%',
+				'%% reset: interval 28 10:00 +08:00 2026-12-09 %%',
 				'%% reset: none %%',
 				'%% today %%',
 			].join('\n'),

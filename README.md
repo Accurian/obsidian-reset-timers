@@ -1,6 +1,6 @@
 # Reset Timers for Obsidian
 
-A small local Obsidian plugin that automatically unchecks game daily / weekly / monthly tasks when their reset time passes, with a visible done-date stamp and a today-date token.
+A small local Obsidian plugin that automatically unchecks game daily / weekly / monthly / fixed-interval tasks when their reset time passes, with a visible done-date stamp and a today-date token.
 
 ## Features
 
@@ -55,10 +55,12 @@ Updating the plugin only requires replacing `main.js` and `manifest.json`; keep 
 - [ ] Special Event (no reset) %% reset: none %%
 
 - [ ] Monthly Shop %% reset: monthly 1 00:00 +08:00 %%
+- [ ] Seasonal Raid %% reset: interval 28 10:00 +08:00 2026-12-09 %%
 ```
 
 - **Checkbox marker** tracks that checkbox. **Heading marker** tracks every checkbox below it (including subheadings) until the next heading of the same or higher level. A checkbox marker overrides its heading; `%% reset: none %%` opts out.
-- Syntax: `daily HH:MM [offset]`, `weekly mon HH:MM [offset]`, `monthly 1 HH:MM [offset]`, `none`. Offsets are fixed UTC offsets like `+08:00`, `+09:00`, `-05:00`, or `Z`; if omitted the plugin's default offset is used.
+- Syntax: `daily HH:MM [offset]`, `weekly mon HH:MM [offset]`, `monthly 1 HH:MM [offset]`, `interval 28 HH:MM [offset] YYYY-MM-DD` (every N days from an anchor date), `none`. Offsets are fixed UTC offsets like `+08:00`, `+09:00`, `-05:00`, or `Z`; if omitted the plugin's default offset is used.
+- `interval` fires at the anchor date's HH:MM and every N days after (e.g. a 28-day game season); if the real schedule drifts off the fixed cycle, update the anchor date.
 - The plugin writes done stamps (`✅ 20 Dec`) and the date before `%% today %%` itself — don't edit those by hand.
 
 ## Commands, menu, and settings
